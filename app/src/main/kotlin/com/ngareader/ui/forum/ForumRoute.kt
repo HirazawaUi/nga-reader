@@ -31,8 +31,9 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 @Composable
-fun ForumRoute(
+internal fun ForumRoute(
     container: AppContainer,
+    thumbnails: ThreadThumbnailLoader,
     forum: Forum,
     parent: Forum?,
     page: Int,
@@ -65,6 +66,7 @@ fun ForumRoute(
         LazyListState(firstVisibleItemIndex = scrollIndex.coerceAtLeast(0))
     }
     val scope = rememberCoroutineScope()
+    val loadThumbnails: suspend (Long) -> List<String> = remember(thumbnails) { thumbnails::load }
     val isFavorite = favorites.any { it.fid == forum.fid }
 
     suspend fun saveReadingPosition(page: Int, index: Int, stid: Int?) {
@@ -165,12 +167,18 @@ fun ForumRoute(
         onHome = onHome,
         onToggleFavorite = ::toggleFavorite,
         onOpenSubForum = onOpenSubForum,
-        onRetry = { retry++ },
+        onRetry = {
+            thumbnails.invalidate(content?.threads.orEmpty().map { it.tid })
+            loading = true
+            retry++
+        },
         onOpenThread = ::openThread,
         onPageSelected = ::goToPage,
         listState = listState,
         modifier = modifier,
         query = query,
+        loadThumbnails = loadThumbnails.takeUnless { loading || error != null },
+        thumbnailRefresh = retry,
         onEditQuery = { queryOpen = true },
         onOpenGuestWeb = onOpenGuestWeb?.let { open ->
             {

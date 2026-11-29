@@ -6,10 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -25,16 +27,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.ngareader.R
 import com.ngareader.core.model.Forum
 import com.ngareader.core.model.ForumPage
@@ -48,6 +56,7 @@ import com.ngareader.ui.common.ReaderError
 import com.ngareader.ui.common.ReaderErrorBanner
 import com.ngareader.ui.common.ReaderIcon
 import com.ngareader.ui.common.ReaderIconButton
+import com.ngareader.ui.common.ReaderImageLoader
 import com.ngareader.ui.common.ReaderLoading
 import com.ngareader.ui.common.ReaderLoadingBar
 import com.ngareader.ui.common.ReaderTopBar
@@ -76,6 +85,8 @@ fun ForumScreen(
     query: ForumQuery = ForumQuery(),
     onEditQuery: () -> Unit = {},
     onOpenGuestWeb: (() -> Unit)? = null,
+    loadThumbnails: (suspend (Long) -> List<String>)? = null,
+    thumbnailRefresh: Int = 0,
 ) {
     val displayPage = content?.page ?: page
     val totalPages = content?.totalPages
@@ -174,6 +185,8 @@ fun ForumScreen(
                                 items(threads.distinctBy { it.tid }, key = { it.tid }) { thread ->
                                     ThreadRow(
                                         thread = thread,
+                                        loadThumbnails = loadThumbnails,
+                                        thumbnailRefresh = thumbnailRefresh,
                                         onClick = { onOpenThread(thread) },
                                     )
                                 }
@@ -276,8 +289,15 @@ private fun ForumTopBar(
 @Composable
 private fun ThreadRow(
     thread: ThreadSummary,
+    loadThumbnails: (suspend (Long) -> List<String>)?,
+    thumbnailRefresh: Int,
     onClick: () -> Unit,
 ) {
+    var thumbnails by remember(thread.tid) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(thread.tid, loadThumbnails, thumbnailRefresh) {
+        if (loadThumbnails != null) thumbnails = loadThumbnails(thread.tid)
+    }
+
     Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -313,6 +333,7 @@ private fun ThreadRow(
                     modifier = Modifier.weight(1f),
                 )
             }
+            key(thumbnailRefresh) { ThreadThumbnails(thumbnails) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = thread.authorName.ifBlank { "未知作者" },
@@ -326,6 +347,37 @@ private fun ThreadRow(
                     text = "${thread.replyCount} 回复",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThreadThumbnails(urls: List<String>) {
+    if (urls.isEmpty()) return
+
+    var failedUrls by remember(urls) { mutableStateOf(emptySet<String>()) }
+    val visibleUrls = urls.filterNot { it in failedUrls }
+    if (visibleUrls.isEmpty()) return
+
+    val context = LocalContext.current
+    val imageLoader = remember(context) { ReaderImageLoader.get(context) }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        visibleUrls.forEach { url ->
+            key(url) {
+                val size = if (visibleUrls.size == 1) {
+                    Modifier.widthIn(max = 208.dp).fillMaxWidth().aspectRatio(1.6f)
+                } else {
+                    Modifier.weight(1f, fill = false).widthIn(max = 96.dp).aspectRatio(1f)
+                }
+                AsyncImage(
+                    model = url,
+                    contentDescription = "首楼缩略图",
+                    imageLoader = imageLoader,
+                    contentScale = ContentScale.Crop,
+                    modifier = size.clip(MaterialTheme.shapes.small),
+                    onError = { failedUrls = failedUrls + url },
                 )
             }
         }

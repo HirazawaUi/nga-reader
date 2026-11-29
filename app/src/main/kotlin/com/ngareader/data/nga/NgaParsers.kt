@@ -33,8 +33,9 @@ class LatestRequestGate {
 object NgaParser {
     private val GB18030: Charset = Charset.forName("GB18030")
     private val PREFIX = Regex("""^\s*window\.script_muti_get_var_store\s*=\s*""")
-    private val IMG_UBB = Regex("""\[img\](.*?)\[/img\]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val IMG_UBB = Regex("""\[img(?:=[^\]]*)?\](.*?)\[/img\]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val IMG_HTML = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val URL_SCHEME = Regex("""^[a-z][a-z\d+.-]*:""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
     private val MULTI_SPACE = Regex("""[ \t\r\f\u00a0]+""")
 
@@ -395,34 +396,32 @@ object NgaParser {
                 normalizeImageUrl(match.groupValues[1])?.let(urls::add)
             }
         }
-        val attachs = row.optJSONObject("attachs")
-        if (attachs != null) {
-            for (key in attachs.keys()) {
-                val attach = attachs.optJSONObject(key) ?: continue
-                normalizeImageUrl(attach.optString("attachurl", ""))?.let(urls::add)
-            }
+        forEachObject(row.opt("attachs")) { attachment ->
+            normalizeImageUrl(attachment.optString("attachurl", ""))?.let(urls::add)
         }
         return urls.toList()
     }
 
     fun normalizeImageUrl(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
-        var value = raw.trim()
-            .removePrefix("//")
-            .let { if (raw.trim().startsWith("//")) "https://$it" else it }
+        var value = Parser.unescapeEntities(raw.trim(), true)
+        val scheme = URL_SCHEME.find(value)?.value?.lowercase(Locale.ROOT)
+        if (scheme != null && scheme != "https:" && scheme != "http:") return null
+        if (value.startsWith("//")) value = "https:$value"
         if (value.startsWith("./")) {
             value = "https://img.nga.cn/attachments/" + value.removePrefix("./")
         } else if (value.startsWith("/")) {
             value = "https://img.nga.cn/attachments" + value
-        } else if (!value.startsWith("http://") && !value.startsWith("https://")) {
+        } else if (!value.startsWith("http://", ignoreCase = true) && !value.startsWith("https://", ignoreCase = true)) {
+            if (scheme != null) return null
             value = "https://img.nga.cn/attachments/" + value
         }
-        if (value.startsWith("http://")) {
+        if (value.startsWith("http://", ignoreCase = true)) {
             val host = value.substringAfter("://").substringBefore('/').lowercase(Locale.ROOT)
             if (host == "img.nga.cn" || host == "img.nga.178.com" ||
                 host == "img.ngacn.cc" || host == "pic1.178.com"
             ) {
-                value = "https://" + value.removePrefix("http://")
+                value = "https://" + value.substringAfter("://")
             }
         }
         return value

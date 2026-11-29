@@ -33,6 +33,7 @@ import com.ngareader.di.AppContainer
 import com.ngareader.ui.common.ReaderErrorBanner
 import com.ngareader.ui.common.ReaderLoading
 import com.ngareader.ui.forum.ForumRoute
+import com.ngareader.ui.forum.ThreadThumbnailLoader
 import com.ngareader.ui.home.HomeRoute
 import com.ngareader.ui.login.LoginRoute
 import com.ngareader.ui.thread.FavoritePostsScreen
@@ -122,6 +123,7 @@ private fun ReaderShell(
     }
     var tab by rememberSaveable(accountUid) { mutableStateOf(ReaderTab.Boards) }
     val screenStates = rememberSaveableStateHolder()
+    val thumbnails = remember(container.ngaApi, accountUid, guest) { ThreadThumbnailLoader(container.ngaApi) }
     fun open(destination: ReaderDestination) { destinations = destinations + destination }
     fun openThread(target: ThreadTarget, title: String = "") = open(ReaderDestination.thread(target, title))
     fun pop() {
@@ -253,6 +255,7 @@ private fun ReaderShell(
                 screenStates.SaveableStateProvider("board-${currentBoard.fid}") {
                     ForumRoute(
                         container = container,
+                        thumbnails = thumbnails,
                         forum = currentBoard.forum,
                         parent = parentBoard?.takeUnless { it.fid == 0 }?.forum,
                         page = currentBoard.page,
