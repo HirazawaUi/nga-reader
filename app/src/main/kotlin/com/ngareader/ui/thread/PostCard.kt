@@ -43,6 +43,7 @@ import com.ngareader.R
 import com.ngareader.core.model.Post
 import com.ngareader.core.model.PostComment
 import com.ngareader.core.model.ThreadTarget
+import com.ngareader.data.nga.NgaAttachmentImages
 import com.ngareader.ui.common.HtmlText
 import com.ngareader.ui.common.ReaderAvatar
 import com.ngareader.ui.common.ReaderIconButton
@@ -109,15 +110,10 @@ internal fun PostCard(
                 PostRichText(post.richContent, post.tid, onOpenReference, onOpenAuthor, imageLoader)
 
                 val images = remember(post.images, post.contentHtml) {
-                    runCatching {
-                        (post.images + HtmlText.imageUrls(post.contentHtml))
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .distinct()
-                    }.getOrDefault(post.images)
+                    post.images.ifEmpty { HtmlText.imageUrls(post.contentHtml).map { NgaAttachmentImages.image(it) } }
                 }
                 if (images.isNotEmpty()) {
-                    ReaderImageGrid(urls = images, imageLoader = imageLoader)
+                    ReaderImageGrid(images = images, imageLoader = imageLoader)
                 }
             }
 

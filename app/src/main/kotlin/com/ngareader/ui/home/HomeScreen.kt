@@ -6,13 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -20,21 +21,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.ngareader.R
@@ -44,11 +39,9 @@ import com.ngareader.core.model.UserIdentity
 import com.ngareader.data.prefs.LastForum
 import com.ngareader.ui.ReaderNavigation
 import com.ngareader.ui.ReaderTab
-import com.ngareader.ui.common.ReaderBookmarkButton
 import com.ngareader.ui.common.ReaderEmpty
 import com.ngareader.ui.common.ReaderError
 import com.ngareader.ui.common.ReaderErrorBanner
-import com.ngareader.ui.common.ReaderIcon
 import com.ngareader.ui.common.ReaderIconButton
 import com.ngareader.ui.common.ReaderLoading
 import com.ngareader.ui.common.ReaderLoadingBar
@@ -56,16 +49,6 @@ import com.ngareader.ui.common.ReaderTopBar
 import com.ngareader.ui.common.userMessage
 import com.ngareader.ui.theme.NGAReaderTheme
 
-/**
- * Home catalog.
- *
- * This is the app's only "everything" screen: favorites and the complete
- * category → group → forum catalog are visible before opening a board. A board
- * screen no longer repeats these lists in its header, which keeps the reading area
- * as large as possible.
- */
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     identity: UserIdentity?,
@@ -75,7 +58,7 @@ fun HomeScreen(
     loading: Boolean,
     error: NgaError?,
     query: String,
-    listState: LazyListState,
+    catalogState: LazyGridState,
     onQueryChange: (String) -> Unit,
     onToggleFavorite: (Forum) -> Unit,
     onOpenBoard: (Forum, Int, Int) -> Unit,
@@ -86,339 +69,236 @@ fun HomeScreen(
     guest: Boolean = false,
     onOpenGuestWeb: () -> Unit = {},
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-    val rows = remember(forums, favorites, query) {
-        buildHomeRows(forums = forums, favorites = favorites, query = query)
-    }
+    val categories = remember(forums) { buildHomeCatalog(forums) }
+    val favoriteIds = remember(favorites) { favorites.mapTo(mutableSetOf()) { it.fid } }
     val last = remember(forums, favorites, lastForum) {
         lastForum?.let { saved ->
             val known = forums.firstOrNull { it.fid == saved.fid }
                 ?: favorites.firstOrNull { it.fid == saved.fid }
             known?.copy(stid = known.stid ?: saved.stid)
-                ?: Forum(
-                    fid = saved.fid,
-                    name = "版面 ${saved.fid}",
-                    stid = saved.stid,
-                )
+                ?: Forum(saved.fid, "版面 ${saved.fid}", stid = saved.stid)
         }
     }
+    var categoryName by rememberSaveable { mutableStateOf<String?>(null) }
+    var groupName by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryPickerOpen by rememberSaveable { mutableStateOf(false) }
+    val category = categories.firstOrNull { it.name == categoryName } ?: categories.firstOrNull()
+    val selectedGroup = category?.groups?.firstOrNull { it.name == groupName && category.name == categoryName }
+    val groups = selectedGroup?.let(::listOf) ?: category?.groups.orEmpty()
+    val shortcutsCount = (if (last != null) 1 else 0) + (if (favorites.isNotEmpty()) 1 else 0)
+    val columns = GridCells.Adaptive(152.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
 
+    val searching = query.isNotBlank()
+    val searchResults = remember(forums, favorites, query) { searchHomeForums(forums, favorites, query) }
+    val searchState = rememberLazyGridState()
     var searchActive by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    fun updateQuery(value: String) {
+        searchState.requestScrollToItem(0)
+        onQueryChange(value)
+    }
     fun closeSearch() {
         focusManager.clearFocus()
         searchActive = false
-        if (query.isNotEmpty()) onQueryChange("")
+        if (query.isNotEmpty()) updateQuery("")
+    }
+    fun openBoard(forum: Forum) {
+        focusManager.clearFocus()
+        onOpenBoard(forum, 1, 0)
+    }
+    fun chooseCategory(name: String) {
+        categoryPickerOpen = false
+        if (category?.name != name) {
+            categoryName = name
+            groupName = null
+        }
+        catalogState.requestScrollToItem(shortcutsCount)
     }
     BackHandler(enabled = searchActive, onBack = ::closeSearch)
 
     Column(modifier = modifier.fillMaxSize()) {
-        ReaderTopBar("NGA Reader") {
-            Box {
-                ReaderIconButton(R.drawable.ic_reader_more, "更多", { menuOpen = true })
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                if (guest) "登录 NGA"
-                                else identity?.username?.let { "个人中心 · $it" } ?: "个人中心",
-                            )
-                        },
-                        onClick = {
-                            menuOpen = false
-                            if (guest) onLogout() else onOpenProfile()
-                        },
-                    )
-                    if (guest) {
-                        DropdownMenuItem(
-                            text = { Text("游客网页浏览") },
-                            onClick = {
-                                menuOpen = false
-                                onOpenGuestWeb()
-                            },
-                        )
+        HomeTopBar(identity, guest, onOpenProfile, onOpenGuestWeb, onRetry, onLogout)
+        BoardSearch(query, searchActive, { searchActive = true }, ::updateQuery, ::closeSearch)
+
+        val hasDirectory = if (searching) forums.isNotEmpty() || searchResults.isNotEmpty() else categories.isNotEmpty()
+        if (loading && hasDirectory) ReaderLoadingBar()
+        if (error != null && hasDirectory) {
+            ReaderErrorBanner("板块列表加载失败：${error.userMessage()}", onRetry)
+        }
+
+        if (searching) {
+            if (searchResults.isEmpty()) {
+                when {
+                    loading && forums.isEmpty() -> ReaderLoading("正在加载板块…", Modifier.weight(1f))
+                    error != null && forums.isEmpty() ->
+                        ReaderError("板块列表加载失败：${error.userMessage()}", onRetry, Modifier.weight(1f))
+                    else -> ReaderEmpty("没有匹配的版面", Modifier.weight(1f), "清除搜索") { updateQuery("") }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = columns,
+                    state = searchState,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        BoardSectionTitle("搜索结果", "${searchResults.size} 个版面")
                     }
-                    DropdownMenuItem(
-                        text = { Text("刷新板块") },
-                        onClick = {
-                            menuOpen = false
-                            onRetry()
-                        },
-                    )
-                    if (!guest) {
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            text = { Text("退出登录") },
-                            onClick = {
-                                menuOpen = false
-                                onLogout()
-                            },
+                    items(searchResults, key = { it.fid }) { forum ->
+                        HomeForumTile(
+                            forum = forum,
+                            isFavorite = forum.fid in favoriteIds,
+                            showLocation = true,
+                            onClick = { openBoard(forum) },
+                            onToggleFavorite = { onToggleFavorite(forum) },
                         )
                     }
                 }
             }
-        }
-
-        BoardSearch(
-            query = query,
-            active = searchActive,
-            onActivate = { searchActive = true },
-            onQueryChange = onQueryChange,
-            onClose = ::closeSearch,
-        )
-
-        if (loading && forums.isNotEmpty()) {
-            ReaderLoadingBar()
-        }
-
-        if (error != null && forums.isNotEmpty()) {
-            ReaderErrorBanner(
-                message = "板块列表加载失败：${error.userMessage()}",
-                onRetry = onRetry,
-            )
-        }
-
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                loading && forums.isEmpty() -> {
-                    ReaderLoading("正在加载全部板块…")
-                }
-
-                error != null && forums.isEmpty() -> {
-                    ReaderError(
-                        message = "板块列表加载失败：${error.userMessage()}",
-                        onRetry = onRetry,
-                    )
-                }
-
-                forums.isEmpty() -> {
-                    ReaderEmpty(
-                        message = "没有可用版面",
-                        actionLabel = "重新加载",
-                        onAction = onRetry,
-                    )
-                }
-
-                else -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 8.dp,
-                            bottom = 16.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (query.isBlank() && last != null && lastForum != null) {
-                            item {
-                                ContinueReadingCard(
-                                    forum = last,
-                                    page = lastForum.page.coerceAtLeast(1),
-                                    onClick = {
-                                        onOpenBoard(
-                                            last,
-                                            lastForum.page.coerceAtLeast(1),
-                                            lastForum.scrollIndex.coerceAtLeast(0),
-                                        )
-                                    },
-                                )
-                            }
-                        }
-
-                        if (rows.isEmpty()) {
-                            item {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 32.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = "没有匹配的版面",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                    TextButton(onClick = { onQueryChange("") }) {
-                                        Text("清除搜索")
-                                    }
-                                }
-                            }
-                        } else {
-                            items(rows) { row ->
-                                when (row) {
-                                    is HomeRow.SectionHeader -> HomeSectionHeader(
-                                        title = row.title,
-                                        subtitle = row.subtitle,
-                                    )
-
-                                    is HomeRow.CategoryHeader -> HomeCategoryHeader(row.title)
-
-                                    is HomeRow.GroupHeader -> HomeGroupHeader(row.title)
-
-                                    is HomeRow.ForumItem -> HomeForumRow(
-                                        forum = row.forum,
-                                        isFavorite = row.isFavorite,
-                                        onClick = { onOpenBoard(row.forum, 1, 0) },
-                                        onToggleFavorite = { onToggleFavorite(row.forum) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueReadingCard(
-    forum: Forum,
-    page: Int,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f).padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+        } else {
+            LazyVerticalGrid(
+                columns = columns,
+                state = catalogState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("继续阅读", style = MaterialTheme.typography.labelLarge)
-                Text(
-                    text = forum.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text("第 $page 页", style = MaterialTheme.typography.bodySmall)
+                if (last != null && lastForum != null) {
+                    item(key = "continue", span = { GridItemSpan(maxLineSpan) }) {
+                        ContinueReadingCard(last, lastForum.page.coerceAtLeast(1)) {
+                            focusManager.clearFocus()
+                            onOpenBoard(last, lastForum.page.coerceAtLeast(1), lastForum.scrollIndex.coerceAtLeast(0))
+                        }
+                    }
+                }
+                if (favorites.isNotEmpty()) {
+                    item(key = "favorites", span = { GridItemSpan(maxLineSpan) }) {
+                        FavoriteBoardShortcuts(favorites, ::openBoard, onToggleFavorite)
+                    }
+                }
+                if (category != null) {
+                    stickyHeader(key = "directory") {
+                        BoardDirectoryHeader(
+                            categories = categories,
+                            category = category,
+                            selectedGroup = selectedGroup?.name,
+                            onSelectCategory = ::chooseCategory,
+                            onOpenCategoryPicker = { categoryPickerOpen = true },
+                            onSelectGroup = { name ->
+                                categoryName = category.name
+                                groupName = name
+                                catalogState.requestScrollToItem(shortcutsCount)
+                            },
+                        )
+                    }
+                    groups.forEach { group ->
+                        if (groups.size > 1) {
+                            item(key = "group:${category.name}:${group.name}", span = { GridItemSpan(maxLineSpan) }) {
+                                BoardSectionTitle(group.name)
+                            }
+                        }
+                        items(group.forums, key = { it.fid }) { forum ->
+                            HomeForumTile(
+                                forum = forum,
+                                isFavorite = forum.fid in favoriteIds,
+                                onClick = { openBoard(forum) },
+                                onToggleFavorite = { onToggleFavorite(forum) },
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "empty-directory", span = { GridItemSpan(maxLineSpan) }) {
+                        val status = Modifier.heightIn(min = 180.dp)
+                        when {
+                            loading -> ReaderLoading("正在加载板块…", status)
+                            error != null -> ReaderError("板块列表加载失败：${error.userMessage()}", onRetry, status)
+                            else -> ReaderEmpty("没有可用版面", status, "重新加载", onRetry)
+                        }
+                    }
+                }
             }
-            ReaderIcon(R.drawable.ic_reader_forward)
         }
+    }
+    if (categoryPickerOpen && category != null && !searching) {
+        BoardCategoryPicker(categories, category.name, ::chooseCategory) { categoryPickerOpen = false }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeSectionHeader(
-    title: String,
-    subtitle: String?,
+private fun HomeTopBar(
+    identity: UserIdentity?,
+    guest: Boolean,
+    onOpenProfile: () -> Unit,
+    onOpenGuestWeb: () -> Unit,
+    onRetry: () -> Unit,
+    onLogout: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.Bottom,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        if (subtitle != null) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HomeCategoryHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-    )
-}
-
-@Composable
-private fun HomeGroupHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-    )
-}
-
-@Composable
-private fun HomeForumRow(
-    forum: Forum,
-    isFavorite: Boolean,
-    onClick: () -> Unit,
-    onToggleFavorite: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = forum.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+    var menuOpen by remember { mutableStateOf(false) }
+    ReaderTopBar("NGA Reader") {
+        Box {
+            ReaderIconButton(R.drawable.ic_reader_more, "更多", { menuOpen = true })
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (guest) "登录 NGA"
+                            else identity?.username?.let { "个人中心 · $it" } ?: "个人中心",
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        if (guest) onLogout() else onOpenProfile()
+                    },
                 )
-                val detail = listOfNotNull(
-                    forum.group?.takeIf { it.isNotBlank() },
-                    forum.category?.takeIf { it.isNotBlank() },
-                    forum.stid?.takeIf { it > 0 }?.let { "合集 $it" },
-                ).distinct().joinToString(" · ")
-                if (detail.isNotBlank()) {
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (guest) {
+                    DropdownMenuItem(
+                        text = { Text("游客网页浏览") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenGuestWeb()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("刷新板块") },
+                    onClick = {
+                        menuOpen = false
+                        onRetry()
+                    },
+                )
+                if (!guest) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("退出登录") },
+                        onClick = {
+                            menuOpen = false
+                            onLogout()
+                        },
                     )
                 }
             }
-            ReaderBookmarkButton(bookmarked = isFavorite, onToggle = onToggleFavorite)
         }
     }
 }
 
 private val previewForums = listOf(
-    Forum(
-        fid = 7,
-        name = "艾泽拉斯议事厅",
-        group = "魔兽世界",
-        category = "游戏",
-    ),
-    Forum(
-        fid = -7,
-        name = "网事杂谈",
-        group = "网事杂谈",
-        category = "生活",
-    ),
-    Forum(
-        fid = -447601,
-        name = "二次元国家地理",
-        group = "二次元",
-        category = "动漫",
-    ),
+    Forum(-7, "网事杂谈", "综合讨论", "网事杂谈"),
+    Forum(101, "大漩涡", "综合讨论", "网事杂谈"),
+    Forum(102, "视听娱乐", "综合讨论", "网事杂谈"),
+    Forum(103, "读书版", "综合讨论", "网事杂谈"),
+    Forum(104, "美食厨房", "生活兴趣", "网事杂谈"),
+    Forum(105, "运动健身", "生活兴趣", "网事杂谈"),
+    Forum(7, "艾泽拉斯议事厅", "魔兽世界", "魔兽世界"),
+    Forum(202, "前瞻资讯", "魔兽世界", "魔兽世界"),
+    Forum(-447601, "二次元国家地理", "特约专区", "特约专区"),
+    Forum(301, "手游综合讨论", "手游综合", "手机游戏"),
+    Forum(401, "主机游戏", "传统游戏", "传统游戏"),
+    Forum(501, "网络游戏综合讨论", "网络游戏", "网络游戏"),
+    Forum(601, "社区公告", "社区管理", "社区事务"),
 )
 
 @Preview(name = "手机", showBackground = true, widthDp = 393, heightDp = 800, locale = "zh-rCN")
@@ -434,22 +314,17 @@ private fun HomeScreenPreview() {
                 HomeScreen(
                     identity = UserIdentity(uid = 1L, username = "reader"),
                     forums = previewForums,
-                    favorites = listOf(previewForums.first()),
-                    lastForum = LastForum(
-                        fid = previewForums.first().fid,
-                        page = 3,
-                        scrollIndex = 0,
-                    ),
+                    favorites = listOf(previewForums[6], previewForums[0], previewForums[8]),
+                    lastForum = LastForum(fid = 7, page = 3, scrollIndex = 0),
                     loading = false,
                     error = null,
                     query = "",
-                    listState = remember { LazyListState() },
+                    catalogState = rememberLazyGridState(),
                     onQueryChange = {},
                     onToggleFavorite = {},
                     onOpenBoard = { _, _, _ -> },
                     onRetry = {},
                     onLogout = {},
-                    modifier = Modifier.fillMaxSize(),
                 )
             }
         }

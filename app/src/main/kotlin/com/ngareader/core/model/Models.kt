@@ -70,6 +70,8 @@ data class PostComment(
     val richContent: String = contentHtml,
 )
 
+data class PostImage(val previewUrl: String, val originalUrl: String)
+
 /**
  * A floor (楼层) in a thread.
  *
@@ -86,7 +88,7 @@ data class Post(
     val contentHtml: String,
     val postTime: Long? = null,
     val isOp: Boolean = false,
-    val images: List<String> = emptyList(),
+    val images: List<PostImage> = emptyList(),
     val comments: List<PostComment> = emptyList(),
     val avatarUrl: String? = null,
     val richContent: String = contentHtml,

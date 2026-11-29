@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -137,7 +137,7 @@ private fun ReaderShell(
     var forumsLoading by remember { mutableStateOf(true) }
     var forumsError by remember { mutableStateOf<NgaError?>(null) }
     var forumsRetry by remember { mutableIntStateOf(0) }
-    val homeListState = rememberLazyListState()
+    val homeCatalogState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(forumsRetry) {
@@ -286,7 +286,7 @@ private fun ReaderShell(
                         loading = forumsLoading,
                         error = forumsError,
                         onRetry = { forumsRetry++ },
-                        listState = homeListState,
+                        catalogState = homeCatalogState,
                         onOpenBoard = ::openBoard,
                         onLogout = onLogout,
                         onOpenProfile = { open(ReaderDestination(Kind.Author, accountUid, identity?.username.orEmpty())) },

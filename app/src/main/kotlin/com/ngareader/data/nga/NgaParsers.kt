@@ -7,6 +7,7 @@ import com.ngareader.core.model.ForumPage
 import com.ngareader.core.model.NgaError
 import com.ngareader.core.model.Post
 import com.ngareader.core.model.PostComment
+import com.ngareader.core.model.PostImage
 import com.ngareader.core.model.ThreadPage
 import com.ngareader.core.model.ThreadSummary
 import com.ngareader.core.model.UserIdentity
@@ -19,6 +20,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import org.jsoup.Jsoup
 import org.jsoup.parser.Parser
 
 /** Latest-wins request generation shared by the reader/UI and tests. */
@@ -34,7 +36,6 @@ object NgaParser {
     private val GB18030: Charset = Charset.forName("GB18030")
     private val PREFIX = Regex("""^\s*window\.script_muti_get_var_store\s*=\s*""")
     private val IMG_UBB = Regex("""\[img(?:=[^\]]*)?\](.*?)\[/img\]""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val IMG_HTML = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val URL_SCHEME = Regex("""^[a-z][a-z\d+.-]*:""", RegexOption.IGNORE_CASE)
     private val HTML_TAG = Regex("""<[^>]+>""")
     private val MULTI_SPACE = Regex("""[ \t\r\f\u00a0]+""")
@@ -385,21 +386,28 @@ object NgaParser {
         }
     }
 
-    fun extractImages(row: JSONObject, content: String): List<String> {
-        val urls = linkedSetOf<String>()
+    internal fun extractImages(row: JSONObject, content: String): List<PostImage> {
+        val images = mutableListOf<PostImage>()
         IMG_UBB.findAll(content).forEach { match ->
-            normalizeImageUrl(match.groupValues[1])?.let(urls::add)
+            normalizeImageUrl(match.groupValues[1])?.let { images += NgaAttachmentImages.image(it) }
         }
-        IMG_HTML.findAll(content).forEach { match ->
-            val source = Parser.unescapeEntities(match.groupValues[1].trim(), true)
-            if (NgaAcEmoticons.fromImageUrl(source) == null) {
-                normalizeImageUrl(match.groupValues[1])?.let(urls::add)
+        if (content.contains("<img", ignoreCase = true)) {
+            for (element in Jsoup.parseBodyFragment(content).select("img")) {
+                if (NgaAcEmoticons.fromImageUrl(element.attr("src")) != null) continue
+                val original = sequenceOf("data-srcorg", "data-apporg")
+                    .firstNotNullOfOrNull { normalizeImageUrl(element.attr(it)) }
+                val preview = sequenceOf("src", "data-srclazy", "data-srcnolazy", "data-appinit", "data-usethumb")
+                    .firstNotNullOfOrNull { normalizeImageUrl(element.attr(it)) }
+                    ?: original ?: continue
+                if (NgaAcEmoticons.fromImageUrl(preview) == null) {
+                    images += NgaAttachmentImages.image(preview, original)
+                }
             }
         }
         forEachObject(row.opt("attachs")) { attachment ->
-            normalizeImageUrl(attachment.optString("attachurl", ""))?.let(urls::add)
+            normalizeImageUrl(attachment.optString("attachurl", ""))?.let { images += NgaAttachmentImages.image(it) }
         }
-        return urls.toList()
+        return images.distinctBy { it.originalUrl }
     }
 
     fun normalizeImageUrl(raw: String?): String? {
@@ -410,6 +418,8 @@ object NgaParser {
         if (value.startsWith("//")) value = "https:$value"
         if (value.startsWith("./")) {
             value = "https://img.nga.cn/attachments/" + value.removePrefix("./")
+        } else if (value.startsWith("/attachments/")) {
+            value = "https://img.nga.cn$value"
         } else if (value.startsWith("/")) {
             value = "https://img.nga.cn/attachments" + value
         } else if (!value.startsWith("http://", ignoreCase = true) && !value.startsWith("https://", ignoreCase = true)) {

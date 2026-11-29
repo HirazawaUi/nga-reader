@@ -81,7 +81,7 @@ internal object NgaThreadHtmlParser {
         val uid = authorUid.find(author?.attr("href").orEmpty())
             ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
-        body.select("script, style, noscript, img[src=about:blank]").remove()
+        body.select("script, style, noscript").remove()
         val rawContent = body.html()
         return Post(
             pid = pid,

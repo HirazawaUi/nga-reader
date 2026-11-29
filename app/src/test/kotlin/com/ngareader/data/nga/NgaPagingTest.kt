@@ -188,7 +188,7 @@ class NgaPagingTest {
                     <table><tr id='post1strow0' class='postrow'>
                         <td><a id='postauthor0' href='/nuke.php?func=ucp&amp;uid=99'></a></td>
                         <td><a id='pid123Anchor'></a><span class='postcontent'>
-                            回帖正文<img src='./mon_test/photo.jpg'><script>doNotRender()</script>
+                            回帖正文<img src='about:blank' data-srclazy='./mon_test/photo.jpg.medium.jpg' data-srcorg='./mon_test/photo.jpg'><script>doNotRender()</script>
                         </span></td>
                     </tr></table>
                 """.trimIndent()
@@ -212,7 +212,8 @@ class NgaPagingTest {
         assertEquals(99L, reply.authorId)
         assertEquals("发言用户", reply.authorName)
         assertEquals("回帖正文", reply.contentHtml)
-        assertEquals(listOf("https://img.nga.cn/attachments/mon_test/photo.jpg"), reply.images)
+        assertEquals("https://img.nga.cn/attachments/mon_test/photo.jpg.medium.jpg", reply.images.single().previewUrl)
+        assertEquals("https://img.nga.cn/attachments/mon_test/photo.jpg", reply.images.single().originalUrl)
     }
 
     @Test

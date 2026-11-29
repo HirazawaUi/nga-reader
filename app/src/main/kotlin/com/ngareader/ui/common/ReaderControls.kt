@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -38,8 +40,12 @@ internal fun ReaderIconButton(
 }
 
 @Composable
-internal fun ReaderBookmarkButton(bookmarked: Boolean, onToggle: () -> Unit) {
-    IconToggleButton(checked = bookmarked, onCheckedChange = { onToggle() }) {
+internal fun ReaderBookmarkButton(
+    bookmarked: Boolean,
+    colors: IconToggleButtonColors = IconButtonDefaults.iconToggleButtonColors(),
+    onToggle: () -> Unit,
+) {
+    IconToggleButton(checked = bookmarked, onCheckedChange = { onToggle() }, colors = colors) {
         ReaderIcon(
             icon = if (bookmarked) R.drawable.ic_reader_bookmark else R.drawable.ic_reader_bookmark_border,
             label = if (bookmarked) "取消收藏版面" else "收藏版面",

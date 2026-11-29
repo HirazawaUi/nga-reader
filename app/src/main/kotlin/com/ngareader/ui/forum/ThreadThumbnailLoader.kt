@@ -27,6 +27,7 @@ internal class ThreadThumbnailLoader(private val api: NgaApi) {
             if (page.tid != tid || page.actualPage != 1 || openingPost == null) return@withPermit emptyList()
 
             val urls = openingPost.images.asSequence()
+                .map { it.previewUrl }
                 .filter(HtmlText::isRemoteImageUrl)
                 .filter { NgaAcEmoticons.fromImageUrl(it) == null }
                 .distinct()

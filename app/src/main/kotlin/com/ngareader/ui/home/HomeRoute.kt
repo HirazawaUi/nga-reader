@@ -1,6 +1,6 @@
 package com.ngareader.ui.home
 
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +23,7 @@ fun HomeRoute(
     loading: Boolean,
     error: NgaError?,
     onRetry: () -> Unit,
-    listState: LazyListState,
+    catalogState: LazyGridState,
     onOpenBoard: (Forum, Int, Int) -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
@@ -44,11 +44,8 @@ fun HomeRoute(
         loading = loading,
         error = error,
         query = query,
-        listState = listState,
-        onQueryChange = {
-            query = it
-            listState.requestScrollToItem(0)
-        },
+        catalogState = catalogState,
+        onQueryChange = { query = it },
         onToggleFavorite = { forum ->
             scope.launch { container.forumFavorites.toggle(forum) }
         },

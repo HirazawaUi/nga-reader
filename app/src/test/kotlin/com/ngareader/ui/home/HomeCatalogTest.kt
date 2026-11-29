@@ -7,154 +7,62 @@ import org.junit.Test
 
 class HomeCatalogTest {
     private val forums = listOf(
-        Forum(
-            fid = 7,
-            name = "艾泽拉斯议事厅",
-            group = "魔兽世界",
-            category = "游戏",
-        ),
-        Forum(
-            fid = -7,
-            name = "网事杂谈",
-            group = "网事杂谈",
-            category = "生活",
-        ),
-        Forum(
-            fid = -447601,
-            name = "二次元国家地理",
-            group = "二次元",
-            category = "动漫",
-        ),
-        Forum(
-            fid = 47206901,
-            name = "[股市]技术分析",
-            group = "股市",
-            category = "财经",
-            stid = 47206901,
-        ),
+        Forum(7, "艾泽拉斯议事厅", "魔兽世界", "游戏"),
+        Forum(-7, "网事杂谈", "杂谈", "生活"),
+        Forum(-447601, "二次元国家地理", "二次元", "动漫"),
+        Forum(47206901, "[股市]技术分析", "股市", "财经", stid = 47206901),
+        Forum(8, "任务攻略", "魔兽世界", "游戏"),
+        Forum(9, "游戏新闻", "资讯", "游戏"),
     )
 
     @Test
-    fun showsFavoritesThenTheCompleteCatalog() {
-        val rows = buildHomeRows(
-            forums = forums,
-            favorites = listOf(forums[0]),
-            query = "",
-        )
-
-        val sectionTitles = rows
-            .filterIsInstance<HomeRow.SectionHeader>()
-            .map { it.title }
-        assertEquals(listOf("收藏", "全部板块"), sectionTitles)
-
-        val forumRows = rows.filterIsInstance<HomeRow.ForumItem>()
-        assertEquals(forums.size + 1, forumRows.size)
-        assertEquals(2, forumRows.count { it.forum.fid == forums[0].fid })
-        assertTrue(forumRows.all { row ->
-            row.isFavorite == (row.forum.fid == forums[0].fid)
-        })
+    fun catalogPreservesTheServerOrderAndEveryDistinctBoard() {
+        val catalog = buildHomeCatalog(forums + forums.first())
+        assertEquals(listOf("游戏", "生活", "动漫", "财经"), catalog.map { it.name })
+        assertEquals(listOf("魔兽世界", "资讯"), catalog.first().groups.map { it.name })
+        assertEquals(listOf(7, 8), catalog.first().groups.first().forums.map { it.fid })
+        assertEquals(3, catalog.first().boardCount)
+        assertEquals(forums.toSet(), catalog.flatMap { category -> category.groups.flatMap { it.forums } }.toSet())
     }
 
     @Test
-    fun allForumsAppearInTheCatalogEvenWhenFavorited() {
-        val rows = buildHomeRows(
-            forums = forums,
-            favorites = listOf(forums[1], forums[2]),
-            query = "",
-        )
-
-        val allStart = rows.indexOfFirst {
-            it is HomeRow.SectionHeader && it.title == "全部板块"
-        }
-        assertTrue(allStart >= 0)
-
-        val catalogFids = rows
-            .drop(allStart)
-            .filterIsInstance<HomeRow.ForumItem>()
-            .map { it.forum.fid }
-            .toSet()
-        assertEquals(forums.map { it.fid }.toSet(), catalogFids)
-    }
-
-    @Test
-    fun favoriteOutsideTheRemoteCatalogStillAppears() {
-        val localOnly = Forum(fid = 999, name = "本地收藏版面")
-        val rows = buildHomeRows(
-            forums = forums,
-            favorites = listOf(localOnly),
-            query = "",
-        )
-
-        assertTrue(rows.any { it is HomeRow.ForumItem && it.forum.fid == 999 })
+    fun catalogKeepsBoardsWithoutACategoryOrGroup() {
+        val forum = Forum(999, "本地版面", group = "")
+        val category = buildHomeCatalog(listOf(forum)).single()
+        assertEquals("其他", category.name)
+        assertEquals(listOf(BoardGroup("其他", listOf(forum))), category.groups)
     }
 
     @Test
     fun searchMatchesNameGroupAndCategory() {
-        val byName = buildHomeRows(forums, emptyList(), "议事厅")
-        assertEquals(
-            listOf(7),
-            byName.filterIsInstance<HomeRow.ForumItem>().map { it.forum.fid },
-        )
-
-        val byGroup = buildHomeRows(forums, emptyList(), "魔兽")
-        assertEquals(
-            listOf(7),
-            byGroup.filterIsInstance<HomeRow.ForumItem>().map { it.forum.fid },
-        )
-
-        val byCategory = buildHomeRows(forums, emptyList(), "财经")
-        assertEquals(
-            listOf(47206901),
-            byCategory.filterIsInstance<HomeRow.ForumItem>().map { it.forum.fid },
-        )
-
-        val byNameIgnoringCase = buildHomeRows(
-            forums = listOf(Forum(fid = 1, name = "WoW Reader")),
-            favorites = emptyList(),
-            query = "wow",
-        )
-        assertEquals(
-            listOf(1),
-            byNameIgnoringCase.filterIsInstance<HomeRow.ForumItem>().map { it.forum.fid },
-        )
+        assertEquals(listOf(7), searchHomeForums(forums, emptyList(), " 议事厅 ").map { it.fid })
+        assertEquals(listOf(7, 8), searchHomeForums(forums, emptyList(), "魔兽").map { it.fid })
+        assertEquals(listOf(47206901), searchHomeForums(forums, emptyList(), "财经").map { it.fid })
+        assertEquals(listOf(1), searchHomeForums(listOf(Forum(1, "WoW Reader")), emptyList(), "wow").map { it.fid })
     }
 
     @Test
-    fun searchKeepsGroupingHeadersAndReportsResultSection() {
-        val rows = buildHomeRows(forums, emptyList(), "二次元")
-
-        assertTrue(rows.any { it is HomeRow.SectionHeader && it.title == "搜索结果" })
-        assertTrue(rows.any { it is HomeRow.CategoryHeader && it.title == "动漫" })
-        assertTrue(rows.any { it is HomeRow.GroupHeader && it.title == "二次元" })
-        assertEquals(
-            listOf(-447601),
-            rows.filterIsInstance<HomeRow.ForumItem>().map { it.forum.fid },
+    fun searchRanksNamesAheadOfGroupsAndCategoriesAcrossTheWholeCatalog() {
+        val boards = listOf(
+            Forum(1, "论坛", category = "魔兽"),
+            Forum(2, "攻略", group = "魔兽", category = "游戏"),
+            Forum(3, "聊魔兽", category = "社区"),
+            Forum(4, "魔兽世界", category = "游戏"),
+            Forum(5, "魔兽", category = "动漫"),
         )
+
+        assertEquals(listOf(5, 4, 3, 2, 1), searchHomeForums(boards, emptyList(), "魔兽").map { it.fid })
     }
 
     @Test
-    fun noMatchProducesNoForumRows() {
-        val rows = buildHomeRows(forums, emptyList(), "不存在的版面")
-        assertTrue(rows.isEmpty())
+    fun searchIncludesLocalOnlyFavoritesAndDeduplicatesRemoteFavorites() {
+        val localOnly = Forum(999, "本地收藏版面")
+        assertEquals(listOf(localOnly), searchHomeForums(forums, listOf(localOnly), "本地"))
+        assertEquals(listOf(forums[1]), searchHomeForums(forums, listOf(forums[1]), "网事"))
     }
 
     @Test
-    fun favoritesAreFilteredByTheSameSearch() {
-        val rows = buildHomeRows(
-            forums = forums,
-            favorites = listOf(forums[0], forums[1]),
-            query = "网事",
-        )
-
-        val favoritesHeader = rows.indexOfFirst {
-            it is HomeRow.SectionHeader && it.title == "收藏"
-        }
-        assertTrue(favoritesHeader >= 0)
-
-        val favoriteRows = rows
-            .drop(favoritesHeader)
-            .takeWhile { it !is HomeRow.SectionHeader || it.title != "搜索结果" }
-            .filterIsInstance<HomeRow.ForumItem>()
-        assertEquals(listOf(-7), favoriteRows.map { it.forum.fid })
+    fun noMatchProducesNoResults() {
+        assertTrue(searchHomeForums(forums, emptyList(), "不存在的版面").isEmpty())
     }
 }

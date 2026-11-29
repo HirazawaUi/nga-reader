@@ -1,6 +1,7 @@
 package com.ngareader.data.nga
 
 import com.ngareader.core.model.NgaError
+import com.ngareader.core.model.PostImage
 import com.ngareader.ui.common.HtmlText
 import java.nio.charset.Charset
 import org.json.JSONArray
@@ -24,12 +25,35 @@ class NgaParserTest {
 
         assertEquals(
             listOf("https://img.nga.cn/attachments/picture.png", "https://example.com/ngabbs/post/smile/ac39.png"),
-            NgaParser.extractImages(JSONObject(), source),
+            NgaParser.extractImages(JSONObject(), source).map { it.previewUrl },
         )
         assertEquals(
             listOf("https://example.com/ngabbs/post/smile/ac39.png", "https://img.nga.cn/attachments/picture.png"),
             HtmlText.imageUrls(source),
         )
+    }
+
+    @Test
+    fun pairsNGAThumbnailsWithTheOriginalWithoutRewritingExternalImages() {
+        val source = """
+            [img]./mon_2601/photo.png.thumb_ss.webp?token=a%2Bb[/img]
+            <img src='https://example.org/upload.png.medium.jpg'>
+            <img src='about:blank' data-srclazy='./mon_2601/lazy.jpg.medium.jpg'
+                data-srcorg='https://img2.nga.cn/attachments/mon_2601/lazy-original.jpg?x=1&amp;y=2'>
+            <img src='about:blank'>
+            [img]./mon_2601/photo.png?token=a%2Bb[/img]
+        """.trimIndent()
+        assertEquals(listOf(
+            PostImage(
+                "https://img.nga.cn/attachments/mon_2601/photo.png.thumb_ss.webp?token=a%2Bb",
+                "https://img.nga.cn/attachments/mon_2601/photo.png?token=a%2Bb",
+            ),
+            PostImage("https://example.org/upload.png.medium.jpg", "https://example.org/upload.png.medium.jpg"),
+            PostImage(
+                "https://img.nga.cn/attachments/mon_2601/lazy.jpg.medium.jpg",
+                "https://img2.nga.cn/attachments/mon_2601/lazy-original.jpg?x=1&y=2",
+            ),
+        ), NgaParser.extractImages(JSONObject(), source))
     }
 
     @Test
@@ -46,7 +70,7 @@ class NgaParserTest {
         assertEquals("楼主甲", page.posts[0].authorName)
         assertEquals("回复者乙", page.posts[1].authorName)
         assertEquals(2, page.posts[0].images.size)
-        assertTrue(page.posts[0].images.all { it.startsWith("https://") })
+        assertTrue(page.posts[0].images.all { it.previewUrl.startsWith("https://") })
         assertEquals(1, page.posts[0].comments.size)
     }
 
