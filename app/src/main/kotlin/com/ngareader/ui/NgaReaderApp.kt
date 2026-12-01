@@ -126,9 +126,9 @@ private fun ReaderShell(
     val thumbnails = remember(container.ngaApi, accountUid, guest) { ThreadThumbnailLoader(container.ngaApi) }
     fun open(destination: ReaderDestination) { destinations = destinations + destination }
     fun openThread(target: ThreadTarget, title: String = "") = open(ReaderDestination.thread(target, title))
-    fun pop() {
-        if (destinations.isNotEmpty()) {
-            screenStates.removeState("detail-${destinations.size}")
+    fun pop(destination: ReaderDestination) {
+        if (destinations.lastOrNull()?.entryId == destination.entryId) {
+            screenStates.removeState(destination.stateKey)
             destinations = destinations.dropLast(1)
         }
     }
@@ -209,15 +209,42 @@ private fun ReaderShell(
         ReaderContent(
             modifier = modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
         ) {
+            if (currentBoard != null) {
+                screenStates.SaveableStateProvider("board-${currentBoard.fid}") {
+                    ForumRoute(
+                        container = container,
+                        thumbnails = thumbnails,
+                        forum = currentBoard.forum,
+                        parent = parentBoard?.takeUnless { it.fid == 0 }?.forum,
+                        page = currentBoard.page,
+                        scrollIndex = currentBoard.scrollIndex,
+                        visible = destination == null,
+                        onBack = ::backFromBoard,
+                        onHome = ::home,
+                        onOpenSubForum = ::openSubForum,
+                        onOpenThread = { thread ->
+                            if (destinations.isEmpty()) openThread(ThreadTarget(thread.tid), thread.title)
+                        },
+                        onPageChange = { page -> board = board?.copy(page = page) },
+                        onScrollChange = { index -> board = board?.copy(scrollIndex = index) },
+                        onStidResolved = { stid -> if (stid > 0) board = board?.copy(stid = stid) },
+                        onOpenGuestWeb = if (guest) {
+                            { url -> open(ReaderDestination(Kind.GuestWeb, title = url)) }
+                        } else null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
             if (destination != null) {
-                screenStates.SaveableStateProvider("detail-${destinations.size}") {
+                val onBack = { pop(destination) }
+                screenStates.SaveableStateProvider(destination.stateKey) {
                     when (destination.kind) {
                         Kind.Thread -> ThreadRoute(
                             container = container,
                             tid = destination.id,
                             initialTitle = destination.title,
                             target = destination.target,
-                            onBack = ::pop,
+                            onBack = onBack,
                             onOpenAuthor = { uid, name -> open(ReaderDestination(Kind.Author, uid, name)) },
                             onOpenReference = { target -> openThread(target, destination.title.takeIf { target.tid == destination.id }.orEmpty()) },
                             onOpenGuestWeb = if (guest) {
@@ -228,10 +255,10 @@ private fun ReaderShell(
                             },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        Kind.LocalFavorites -> localFavorites(::pop)
+                        Kind.LocalFavorites -> localFavorites(onBack)
                         Kind.History -> HistoryScreen(
                             history = container.threadHistory, uid = accountUid,
-                            onBack = ::pop, onOpen = { visit -> openThread(ThreadTarget(visit.tid), visit.title) },
+                            onBack = onBack, onOpen = { visit -> openThread(ThreadTarget(visit.tid), visit.title) },
                             modifier = Modifier,
                         )
                         Kind.Author -> AuthorScreen(
@@ -239,39 +266,17 @@ private fun ReaderShell(
                             ownAccount = accountUid == destination.id,
                             onOpenFavorites = { open(ReaderDestination(Kind.LocalFavorites)) },
                             onOpenHistory = { open(ReaderDestination(Kind.History)) },
-                            onBack = ::pop, onOpen = ::openThread, modifier = Modifier,
+                            onBack = onBack, onOpen = ::openThread, modifier = Modifier,
                         )
                         Kind.GuestWeb -> GuestWebScreen(
-                            url = destination.title, onBack = ::pop, onLogin = onLogout, modifier = Modifier,
+                            url = destination.title, onBack = onBack, onLogin = onLogout, modifier = Modifier,
                         )
                         Kind.CloudFavorites -> CloudFavoritesScreen(
-                            api = container.ngaApi, onBack = ::pop, onOpen = ::openThread,
+                            api = container.ngaApi, onBack = onBack, onOpen = ::openThread,
                             saveLocally = { post -> container.postFavorites.setFavorite(accountUid, post, favorite = true) },
                             addTarget = destination.target.takeIf { it.tid > 0 }, modifier = Modifier,
                         )
                     }
-                }
-            } else if (currentBoard != null) {
-                screenStates.SaveableStateProvider("board-${currentBoard.fid}") {
-                    ForumRoute(
-                        container = container,
-                        thumbnails = thumbnails,
-                        forum = currentBoard.forum,
-                        parent = parentBoard?.takeUnless { it.fid == 0 }?.forum,
-                        page = currentBoard.page,
-                        scrollIndex = currentBoard.scrollIndex,
-                        onBack = ::backFromBoard,
-                        onHome = ::home,
-                        onOpenSubForum = ::openSubForum,
-                        onOpenThread = { thread -> openThread(ThreadTarget(thread.tid), thread.title) },
-                        onPageChange = { page -> board = board?.copy(page = page) },
-                        onScrollChange = { index -> board = board?.copy(scrollIndex = index) },
-                        onStidResolved = { stid -> if (stid > 0) board = board?.copy(stid = stid) },
-                        onOpenGuestWeb = if (guest) {
-                            { url -> open(ReaderDestination(Kind.GuestWeb, title = url)) }
-                        } else null,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
             }
         }

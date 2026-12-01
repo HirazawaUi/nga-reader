@@ -307,7 +307,7 @@ object NgaParser {
             authorId = authorId,
             authorName = displayAuthor(authorId, users),
             contentHtml = content,
-            postTime = row.optLong("postdatetimestamp", 0L).takeIf { it > 0L },
+            postTime = postTime(row),
             isOp = opAuthorId != null && authorId == opAuthorId,
             images = images,
             comments = comments,
@@ -326,8 +326,13 @@ object NgaParser {
             contentHtml = runCatching { cleanContent(rawContent) }.getOrDefault(rawContent),
             avatarUrl = avatar(authorId, users),
             richContent = rawContent,
+            postTime = postTime(row),
         )
     }
+
+    private fun postTime(row: JSONObject): Long? =
+        row.optLong("postdatetimestamp", 0L).takeIf { it > 0L }
+            ?: NgaPostTime.parse(row.optString("postdate"))
 
     fun parseProfile(root: JSONObject, expectedUid: Long): UserIdentity? {
         val data = root.opt("data") ?: return null

@@ -1,7 +1,10 @@
 package com.ngareader.ui.forum
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -9,11 +12,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ngareader.core.model.Forum
 import com.ngareader.core.model.ForumPage
@@ -27,9 +35,11 @@ import com.ngareader.data.prefs.LastForum
 import com.ngareader.di.AppContainer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ForumRoute(
     container: AppContainer,
@@ -38,6 +48,7 @@ internal fun ForumRoute(
     parent: Forum?,
     page: Int,
     scrollIndex: Int,
+    visible: Boolean,
     onBack: () -> Unit,
     onHome: () -> Unit,
     onOpenSubForum: (Forum) -> Unit,
@@ -63,10 +74,26 @@ internal fun ForumRoute(
     var retry by remember(forum.fid) { mutableIntStateOf(0) }
     var pendingScrollIndex by remember(forum.fid) { mutableStateOf(scrollIndex.takeIf { it >= 0 }) }
     val listState = remember(forum.fid) {
-        LazyListState(firstVisibleItemIndex = scrollIndex.coerceAtLeast(0))
+        LazyListState(
+            cacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.4f, behindFraction = 0.35f),
+            firstVisibleItemIndex = scrollIndex.coerceAtLeast(0),
+        )
     }
     val scope = rememberCoroutineScope()
-    val loadThumbnails: suspend (Long) -> List<String> = remember(thumbnails) { thumbnails::load }
+    val boardVisible = rememberUpdatedState(visible)
+    val cachedThumbnails = remember(thumbnails) { thumbnails::cached }
+    val loadThumbnails: suspend (Long) -> List<String> = remember(thumbnails, listState, boardVisible) {
+        { tid ->
+            val visibleAtRest = snapshotFlow {
+                boardVisible.value && !listState.isScrollInProgress &&
+                    listState.layoutInfo.visibleItemsInfo.any { it.key == tid }
+            }
+            visibleAtRest.first { it }
+            val urls = thumbnails.load(tid)
+            visibleAtRest.first { it }
+            urls
+        }
+    }
     val isFavorite = favorites.any { it.fid == forum.fid }
 
     suspend fun saveReadingPosition(page: Int, index: Int, stid: Int?) {
@@ -80,7 +107,9 @@ internal fun ForumRoute(
         if (stid != null && stid > 0) activeStid = stid
     }
 
-    LaunchedEffect(forum.fid, page, retry, query) {
+    val loadPage = visible || content != null
+    LaunchedEffect(forum.fid, page, retry, query, loadPage) {
+        if (!loadPage) return@LaunchedEffect
         loading = true
         error = null
         when (
@@ -115,14 +144,16 @@ internal fun ForumRoute(
         }
     }
 
-    LaunchedEffect(content, forum.fid) {
-        val visible = content ?: return@LaunchedEffect
+    LaunchedEffect(content, forum.fid, visible) {
+        if (!visible) return@LaunchedEffect
+        val loaded = content ?: return@LaunchedEffect
         val index = pendingScrollIndex ?: return@LaunchedEffect
-        listState.scrollToItem(index.coerceAtMost(visible.threads.lastIndex.coerceAtLeast(0)))
+        listState.scrollToItem(index.coerceAtMost(loaded.threads.lastIndex.coerceAtLeast(0)))
         pendingScrollIndex = null
     }
 
-    LaunchedEffect(listState, forum.fid) {
+    LaunchedEffect(listState, forum.fid, visible, query) {
+        if (!visible) return@LaunchedEffect
         snapshotFlow { listState.firstVisibleItemIndex }
             .collectLatest { index ->
                 delay(250)
@@ -142,55 +173,66 @@ internal fun ForumRoute(
     fun openThread(thread: ThreadSummary) {
         val savedPage = content?.page ?: page
         val savedScroll = listState.firstVisibleItemIndex
+        val savedStid = activeStid
         onScrollChange(savedScroll)
         scope.launch {
-            saveReadingPosition(savedPage, savedScroll, activeStid)
-            onOpenThread(thread)
+            saveReadingPosition(savedPage, savedScroll, savedStid)
         }
+        onOpenThread(thread)
     }
 
     fun toggleFavorite() {
         scope.launch { container.forumFavorites.toggle(forum) }
     }
 
-    BackHandler(onBack = onBack)
+    if (!visible && content == null) return
+    BackHandler(enabled = visible, onBack = onBack)
 
-    ForumScreen(
-        forum = forum,
-        parent = parent,
-        content = content,
-        page = page,
-        loading = loading,
-        error = error,
-        isFavorite = isFavorite,
-        onBack = onBack,
-        onHome = onHome,
-        onToggleFavorite = ::toggleFavorite,
-        onOpenSubForum = onOpenSubForum,
-        onRetry = {
-            thumbnails.invalidate(content?.threads.orEmpty().map { it.tid })
-            loading = true
-            retry++
-        },
-        onOpenThread = ::openThread,
-        onPageSelected = ::goToPage,
-        listState = listState,
-        modifier = modifier,
-        query = query,
-        loadThumbnails = loadThumbnails.takeUnless { loading || error != null },
-        thumbnailRefresh = retry,
-        onEditQuery = { queryOpen = true },
-        onOpenGuestWeb = onOpenGuestWeb?.let { open ->
-            {
-                val url = "https://bbs.nga.cn/thread.php".toHttpUrl().newBuilder()
-                    .addQueryParameter(if (activeStid != null) "stid" else "fid", (activeStid ?: forum.fid).toString())
-                    .addQueryParameter("page", page.toString())
-                url.addForumFilters(query)
-                open(url.build().toString())
-            }
-        },
-    )
-    if (queryOpen) {
+    // Move the retained list offscreen while a detail screen covers it.
+    val boardLayer = modifier.graphicsLayer {
+        translationY = if (boardVisible.value) 0f else size.height * 2f
+    }
+    val boardModifier = if (visible) boardLayer else boardLayer
+        .focusProperties { canFocus = false }
+        .clearAndSetSemantics { hideFromAccessibility() }
+    Box(modifier = boardModifier) {
+        ForumScreen(
+            forum = forum,
+            parent = parent,
+            content = content,
+            page = page,
+            loading = loading,
+            error = error,
+            isFavorite = isFavorite,
+            onBack = onBack,
+            onHome = onHome,
+            onToggleFavorite = ::toggleFavorite,
+            onOpenSubForum = onOpenSubForum,
+            onRetry = {
+                thumbnails.invalidate(content?.threads.orEmpty().map { it.tid })
+                loading = true
+                retry++
+            },
+            onOpenThread = ::openThread,
+            onPageSelected = ::goToPage,
+            listState = listState,
+            query = query,
+            loadThumbnails = loadThumbnails.takeUnless { loading || error != null },
+            cachedThumbnails = cachedThumbnails,
+            thumbnailRefresh = retry,
+            onEditQuery = { queryOpen = true },
+            onOpenGuestWeb = onOpenGuestWeb?.let { open ->
+                {
+                    val url = "https://bbs.nga.cn/thread.php".toHttpUrl().newBuilder()
+                        .addQueryParameter(if (activeStid != null) "stid" else "fid", (activeStid ?: forum.fid).toString())
+                        .addQueryParameter("page", page.toString())
+                    url.addForumFilters(query)
+                    open(url.build().toString())
+                }
+            },
+        )
+    }
+    if (visible && queryOpen) {
         ForumQueryDialog(query, onDismiss = { queryOpen = false }) { next ->
             queryOpen = false
             if (next != query) {

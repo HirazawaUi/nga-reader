@@ -68,6 +68,7 @@ data class PostComment(
     val contentHtml: String,
     val avatarUrl: String? = null,
     val richContent: String = contentHtml,
+    val postTime: Long? = null,
 )
 
 data class PostImage(val previewUrl: String, val originalUrl: String)

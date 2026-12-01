@@ -111,7 +111,8 @@ private fun ThreadReader(
     val initialPage = saved.page
     val initialScroll = saved.scrollIndex
     var locateTarget by rememberSaveable(tid, target.pid) { mutableStateOf(target.pid > 0L) }
-    var activeTid by rememberSaveable(tid) { mutableLongStateOf(tid) }
+    var resolvedTid by rememberSaveable(tid) { mutableLongStateOf(tid) }
+    val activeTid = if (tid > 0L) tid else resolvedTid
     val favorites by remember(container, accountUid) {
         container.postFavorites.observe(accountUid)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -150,7 +151,7 @@ private fun ThreadReader(
         when (result) {
             is NgaResult.Success -> {
                 val page = result.value
-                activeTid = page.tid
+                if (tid == 0L) resolvedTid = page.tid
                 val visiblePage = if (authorUid == null) page else page.withAuthorContributions(authorUid)
                 val replyId = target.pid.takeIf { findingReply }
                 val scrollIndex = visiblePage.scrollIndexAfterLoad(replyId, pendingScrollIndex)
@@ -179,6 +180,7 @@ private fun ThreadReader(
                 delay(250)
                 if (generation != pager.generation || pendingScrollIndex != null) return@collectLatest
                 val visible = pager.content ?: return@collectLatest
+                if (pager.active.scrollIndex == index) return@collectLatest
                 pager = pager.withScroll(index)
                 if (pager.author == null && !visible.standalone) {
                     container.threadHistory.recordReadingPosition(accountUid, visible, index, initialTitle)

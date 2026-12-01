@@ -189,7 +189,7 @@ class NgaPagingTest {
                         <td><a id='postauthor0' href='/nuke.php?func=ucp&amp;uid=99'></a></td>
                         <td><a id='pid123Anchor'></a><span class='postcontent'>
                             回帖正文<img src='about:blank' data-srclazy='./mon_test/photo.jpg.medium.jpg' data-srcorg='./mon_test/photo.jpg'><script>doNotRender()</script>
-                        </span></td>
+                        </span><span id='postdate0' title='2023-11-15 06:13:21'>刚刚</span></td>
                     </tr></table>
                 """.trimIndent()
                 return NgaHttpResponse(200, html.toByteArray(gb18030), gb18030)
@@ -212,6 +212,7 @@ class NgaPagingTest {
         assertEquals(99L, reply.authorId)
         assertEquals("发言用户", reply.authorName)
         assertEquals("回帖正文", reply.contentHtml)
+        assertEquals(1_700_000_001L, reply.postTime)
         assertEquals("https://img.nga.cn/attachments/mon_test/photo.jpg.medium.jpg", reply.images.single().previewUrl)
         assertEquals("https://img.nga.cn/attachments/mon_test/photo.jpg", reply.images.single().originalUrl)
     }
@@ -247,6 +248,13 @@ class NgaPagingTest {
         assertEquals(99L, result.opAuthorId)
         assertEquals(listOf(0, 1), result.posts.map { it.floor })
         assertEquals(listOf("主楼正文", "回复正文"), result.posts.map { it.contentHtml })
+        assertTrue(api.thread(43L, 1).errorOrNull() is NgaError.Parse)
+    }
+
+    @Test
+    fun anotherThreadsJsonIsNotShownForTheRequestedThread() = runTest {
+        val api = DefaultNgaApi(session, StaticTransport(200, """{"data":{"__T":{"tid":42},"__R":[]}}"""))
+
         assertTrue(api.thread(43L, 1).errorOrNull() is NgaError.Parse)
     }
 

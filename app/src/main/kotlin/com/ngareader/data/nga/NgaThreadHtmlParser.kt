@@ -80,6 +80,7 @@ internal object NgaThreadHtmlParser {
         val author = row.selectFirst("a[id^=postauthor]")
         val uid = authorUid.find(author?.attr("href").orEmpty())
             ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        val date = row.selectFirst("[id^=postdate], .postdatec")
 
         body.select("script, style, noscript").remove()
         val rawContent = body.html()
@@ -92,6 +93,7 @@ internal object NgaThreadHtmlParser {
                 if (name.startsWith("UID ")) author?.text()?.takeIf { it.isNotBlank() } ?: name else name
             },
             contentHtml = NgaParser.cleanContent(rawContent),
+            postTime = date?.let { NgaPostTime.parse(it.attr("title")) ?: NgaPostTime.parse(it.text()) },
             isOp = opAuthorId != null && uid == opAuthorId,
             images = NgaParser.extractImages(JSONObject(), rawContent),
             avatarUrl = NgaParser.avatar(uid, users)

@@ -49,6 +49,15 @@ internal fun PostRichText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
     if (source.isBlank()) return
+    val plainText = remember(source) {
+        source.takeUnless { it.any { char -> char == '<' || char == '[' || char == '&' } }
+            ?.replace('\u00a0', ' ')
+            ?.trim()
+    }
+    if (plainText != null) {
+        Text(plainText, style = style)
+        return
+    }
     val document = remember(source) { PostMarkup.parse(source) }
     var expanded by remember(source) { mutableStateOf(emptySet<Element>()) }
     var failedEmoticons by remember(source) { mutableStateOf(emptySet<String>()) }

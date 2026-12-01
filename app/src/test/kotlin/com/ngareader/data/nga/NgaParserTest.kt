@@ -72,6 +72,9 @@ class NgaParserTest {
         assertEquals(2, page.posts[0].images.size)
         assertTrue(page.posts[0].images.all { it.previewUrl.startsWith("https://") })
         assertEquals(1, page.posts[0].comments.size)
+        assertEquals(1_700_000_000L, page.posts[0].postTime)
+        assertEquals(1_700_000_001L, page.posts[1].postTime)
+        assertEquals(1_700_000_002L, page.posts[0].comments.single().postTime)
     }
 
     @Test
@@ -265,6 +268,7 @@ class NgaParserTest {
                             JSONObject()
                                 .put("pid", 9)
                                 .put("authorid", 300)
+                                .put("postdate", "2023-11-15 06:13:22")
                                 .put("content", "评论内容"),
                         ),
                     ),

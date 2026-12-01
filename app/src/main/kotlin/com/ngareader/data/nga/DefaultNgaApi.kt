@@ -210,7 +210,11 @@ class DefaultNgaApi(
                 .addQueryParameter("noprefix", "")
                 .addQueryParameter("v2", "")
                 .addQueryParameter("__output", output)
-        }.map { root -> NgaParser.parseThread(root, tid, page, authorId != null && authorId > 0L) }
+        }.map { root ->
+            val result = NgaParser.parseThread(root, tid, page, authorId != null && authorId > 0L)
+            require(result.tid == tid && result.posts.all { it.tid == tid }) { "返回的帖子与请求不匹配" }
+            result
+        }
     }
 
     private fun HttpUrl.Builder.addThreadQuery(tid: Long, page: Int, authorId: Long?) {

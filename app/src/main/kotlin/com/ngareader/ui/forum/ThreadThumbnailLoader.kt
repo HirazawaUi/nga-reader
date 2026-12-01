@@ -43,7 +43,7 @@ internal class ThreadThumbnailLoader(private val api: NgaApi) {
         tids.forEach { cache.remove(it) }
     }
 
-    private fun cached(tid: Long): List<String>? = cache[tid]
+    fun cached(tid: Long): List<String>? = cache[tid]
         ?.takeIf { it.loadedAt.elapsedNow() < 5.minutes }
         ?.urls
 }

@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.ngareader.R
 import com.ngareader.core.model.Forum
 import com.ngareader.core.model.ForumPage
@@ -87,6 +88,7 @@ fun ForumScreen(
     onOpenGuestWeb: (() -> Unit)? = null,
     loadThumbnails: (suspend (Long) -> List<String>)? = null,
     thumbnailRefresh: Int = 0,
+    cachedThumbnails: ((Long) -> List<String>?)? = null,
 ) {
     val displayPage = content?.page ?: page
     val totalPages = content?.totalPages
@@ -96,7 +98,7 @@ fun ForumScreen(
             ?: (content?.threads?.isNotEmpty() == true)
         )
     val subForums = content?.forum?.subForums.orEmpty()
-    val threads = content?.threads.orEmpty()
+    val threads = remember(content) { content?.threads.orEmpty().distinctBy { it.tid } }
 
     Column(modifier = modifier.fillMaxSize()) {
         ForumTopBar(
@@ -182,11 +184,12 @@ fun ForumScreen(
                                 contentPadding = PaddingValues(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                items(threads.distinctBy { it.tid }, key = { it.tid }) { thread ->
+                                items(threads, key = { it.tid }) { thread ->
                                     ThreadRow(
                                         thread = thread,
                                         loadThumbnails = loadThumbnails,
                                         thumbnailRefresh = thumbnailRefresh,
+                                        cachedThumbnails = cachedThumbnails,
                                         onClick = { onOpenThread(thread) },
                                     )
                                 }
@@ -291,9 +294,12 @@ private fun ThreadRow(
     thread: ThreadSummary,
     loadThumbnails: (suspend (Long) -> List<String>)?,
     thumbnailRefresh: Int,
+    cachedThumbnails: ((Long) -> List<String>?)?,
     onClick: () -> Unit,
 ) {
-    var thumbnails by remember(thread.tid) { mutableStateOf(emptyList<String>()) }
+    var thumbnails by remember(thread.tid, cachedThumbnails) {
+        mutableStateOf(cachedThumbnails?.invoke(thread.tid).orEmpty())
+    }
     LaunchedEffect(thread.tid, loadThumbnails, thumbnailRefresh) {
         if (loadThumbnails != null) thumbnails = loadThumbnails(thread.tid)
     }
@@ -371,8 +377,11 @@ private fun ThreadThumbnails(urls: List<String>) {
                 } else {
                     Modifier.weight(1f, fill = false).widthIn(max = 96.dp).aspectRatio(1f)
                 }
+                val request = remember(context, url) {
+                    ImageRequest.Builder(context).data(url).crossfade(false).build()
+                }
                 AsyncImage(
-                    model = url,
+                    model = request,
                     contentDescription = "首楼缩略图",
                     imageLoader = imageLoader,
                     contentScale = ContentScale.Crop,

@@ -44,6 +44,7 @@ import com.ngareader.core.model.Post
 import com.ngareader.core.model.PostComment
 import com.ngareader.core.model.ThreadTarget
 import com.ngareader.data.nga.NgaAttachmentImages
+import com.ngareader.data.nga.NgaPostTime
 import com.ngareader.ui.common.HtmlText
 import com.ngareader.ui.common.ReaderAvatar
 import com.ngareader.ui.common.ReaderIconButton
@@ -79,7 +80,7 @@ internal fun PostCard(
         ) {
             if (showPost) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PostAuthor(post.authorId, post.authorName, post.avatarUrl, onOpenAuthor, Modifier.weight(1f))
+                    PostAuthor(post.authorId, post.authorName, post.avatarUrl, post.postTime, onOpenAuthor, Modifier.weight(1f))
                     if (post.isOp) {
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -145,6 +146,7 @@ private fun PostAuthor(
     uid: Long,
     name: String,
     avatar: String?,
+    postTime: Long?,
     open: (Long, String) -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
@@ -160,8 +162,18 @@ private fun PostAuthor(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ReaderAvatar(label, avatar, if (compact) 28.dp else 36.dp)
-            Text(label, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column {
+                Text(label, style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val date = remember(postTime) { postTime?.let(NgaPostTime::format) }
+                if (date != null) {
+                    Text(
+                        text = date,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }
@@ -195,7 +207,10 @@ private fun CommentRow(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PostAuthor(comment.authorId, comment.authorName, comment.avatarUrl, onOpenAuthor, Modifier.weight(1f), compact = true)
+            PostAuthor(
+                comment.authorId, comment.authorName, comment.avatarUrl, comment.postTime, onOpenAuthor,
+                Modifier.weight(1f), compact = true,
+            )
             actions()
         }
         PostRichText(comment.richContent, tid, onOpenReference, onOpenAuthor, imageLoader, MaterialTheme.typography.bodySmall)

@@ -49,13 +49,14 @@ class SharedPreferencesReaderPreferences(
             stid = value.stid,
         )
         writeMutex.withLock {
-            prefs.edit(commit = true) {
+            if (_lastForum.value == safe) return@withLock
+            val saved = prefs.edit().apply {
                 putInt(KEY_FORUM_FID, safe.fid)
                 putInt(KEY_FORUM_PAGE, safe.page)
                 putInt(KEY_FORUM_SCROLL, safe.scrollIndex)
                 if (safe.stid != null) putInt(KEY_FORUM_STID, safe.stid) else remove(KEY_FORUM_STID)
-            }
-            _lastForum.value = safe
+            }.commit()
+            if (saved) _lastForum.value = safe
         }
     }
 
